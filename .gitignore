@@ -85,3 +85,15 @@ modules.order
 Module.symvers
 Mkfile.old
 dkms.conf
+
+# KORG logue SDK build products
+*.mnlgxdunit
+*.prlgunit
+*.ntkdigunit
+*.nts1mkiiunit
+*.nts3unit
+*.drmlgunit
+*.mk2unit
+
+# macOS metadata
+.DS_Store
