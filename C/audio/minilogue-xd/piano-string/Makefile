@@ -2,7 +2,16 @@
 # minilogue xd Oscillator Makefile
 # #############################################################################
 
-PLATFORMDIR ?= $(abspath ..)
+LOGUE_SDK_DIR ?=
+PLATFORMDIR ?= $(if $(strip $(LOGUE_SDK_DIR)),$(abspath $(LOGUE_SDK_DIR)/platform/minilogue-xd))
+
+ifeq ($(strip $(PLATFORMDIR)),)
+$(error Set LOGUE_SDK_DIR to the root of your logue-sdk checkout, e.g. make LOGUE_SDK_DIR=/path/to/logue-sdk)
+endif
+
+ifeq ($(wildcard $(PLATFORMDIR)/inc/userosc.h),)
+$(error No Minilogue XD SDK headers found under '$(PLATFORMDIR)'; check LOGUE_SDK_DIR)
+endif
 
 PROJECTDIR ?= $(abspath .)
 

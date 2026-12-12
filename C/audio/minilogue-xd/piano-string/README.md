@@ -7,6 +7,25 @@ its phase across audio blocks so the waveform stays continuous. The phase is
 reset when a note starts. On note-off, the oscillator keeps running while the
 synth's amplifier envelope provides the release.
 
+Building
+--------
+
+Pass the path to your logue SDK checkout when building; the project does not
+assume where it is installed:
+
+```sh
+make LOGUE_SDK_DIR=/path/to/logue-sdk
+make LOGUE_SDK_DIR=/path/to/logue-sdk install
+```
+
+The first command builds the oscillator. The second also packages it as
+`piano_string.mnlgxdunit`. If the ARM compiler is installed outside the SDK,
+also set its directory, for example `GCC_BIN_PATH=/usr/bin`:
+
+```sh
+make LOGUE_SDK_DIR=/path/to/logue-sdk GCC_BIN_PATH=/usr/bin install
+```
+
 File structure
 --------------
 
