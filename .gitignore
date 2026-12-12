@@ -2,6 +2,7 @@
 /C/**/mandelbrots/
 /C/**/*.wav
 /Python/**/play-audio/*.wav
+*.bak
 
 # Ada
 *.ali
@@ -41,6 +42,9 @@
 /LaTeX/**/*.png
 /LaTeX/**/*.pdf
 /LaTeX/**/*.toc
+
+# Python
+__pycache__
 
 # VHDL
 /VHDL/**/impl/
