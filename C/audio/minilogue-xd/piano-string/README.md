@@ -45,14 +45,14 @@ piano-string
 
 Description:
 
-- `piano_string.c` contains the oscillator’s audio and note-handling code.
+- `piano_string.c` contains the oscillator's audio and note-handling code.
 - `manifest.json` tells the synth and tools the target platform, module type,
   API version, display name, and available parameters.
 - `project.mk` names the project and lists its source files and any extra build
   settings.
 - `Makefile` applies the SDK build rules to this project and packages the
   compiled result.
-- `tpl/_unit.c` is SDK startup and callback-hook support. It connects the SDK’s
+- `tpl/_unit.c` is SDK startup and callback-hook support. It connects the SDK's
   unit entry point to the oscillator callbacks.
 - `ld/userosc.ld` defines the linker layout for a user oscillator; `ld/rules.ld`
   supplies linker rules; `ld/osc_api.syms` provides the SDK API symbol addresses
