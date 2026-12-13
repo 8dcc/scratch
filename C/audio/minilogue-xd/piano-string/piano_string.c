@@ -19,8 +19,9 @@
 #define NYQUIST_INCREMENT 0.5f
 
 /*
- * Relative level of each partial. These follow 1/n, the spectrum of a sawtooth
- * wave, so the oscillator sounds like a band-limited sawtooth.
+ * Relative level of each partial with the SHAPE knob fully clockwise. These
+ * follow 1/n, the spectrum of a sawtooth wave, so the brightest setting sounds
+ * like a band-limited sawtooth.
  */
 static const float PARTIAL_LEVELS[NUM_PARTIALS] = {
     (1.f / 1.f), (1.f / 2.f), (1.f / 3.f), (1.f / 4.f),
@@ -40,17 +41,22 @@ static float g_phases[NUM_PARTIALS];
 static float g_amplitudes[NUM_PARTIALS];
 
 /*
- * Fill 'amplitudes' with the level of each partial from 'PARTIAL_LEVELS'.
+ * Fill 'amplitudes' with the level of each partial for the specified
+ * 'brightness', in the [0, 1] range. With 0, only the fundamental sounds; with
+ * 1, the partials follow 'PARTIAL_LEVELS'. In between, each partial is
+ * attenuated by 'brightness' once more than the previous one.
  *
  * The amplitudes are divided by their sum, so the output can never exceed
  * [-1, 1], even when the peaks of all partials line up.
  */
-static void compute_amplitudes(float* amplitudes) {
-    float sum = 0.f;
+static void compute_amplitudes(float brightness, float* amplitudes) {
+    float tilt = 1.f;
+    float sum  = 0.f;
 
     for (int i = 0; i < NUM_PARTIALS; i++) {
-        amplitudes[i] = PARTIAL_LEVELS[i];
+        amplitudes[i] = PARTIAL_LEVELS[i] * tilt;
         sum += amplitudes[i];
+        tilt *= brightness;
     }
 
     /* The fundamental always has a level of 1, so the sum is never 0 */
@@ -65,7 +71,8 @@ void OSC_INIT(uint32_t platform, uint32_t api) {
     for (int i = 0; i < NUM_PARTIALS; i++)
         g_phases[i] = 0.f;
 
-    compute_amplitudes(g_amplitudes);
+    /* Until the synth sends the SHAPE value, use the middle position */
+    compute_amplitudes(0.5f, g_amplitudes);
 }
 
 void OSC_CYCLE(const user_osc_param_t* const params,
@@ -123,7 +130,22 @@ void OSC_NOTEOFF(const user_osc_param_t* const params) {
 }
 
 void OSC_PARAM(uint16_t index, uint16_t value) {
-    /* No oscillator parameters are used in this version. */
-    (void)index;
-    (void)value;
+    switch (index) {
+        case k_user_osc_param_shape: {
+            /*
+             * Compute into a local array first, so the global one never holds
+             * the intermediate, not yet normalized values. The value is 10-bit,
+             * converted to [0, 1].
+             */
+            float amplitudes[NUM_PARTIALS];
+            compute_amplitudes(param_val_to_f32(value), amplitudes);
+
+            for (int i = 0; i < NUM_PARTIALS; i++)
+                g_amplitudes[i] = amplitudes[i];
+        } break;
+
+        default:
+            /* The other parameters are not used in this version */
+            break;
+    }
 }

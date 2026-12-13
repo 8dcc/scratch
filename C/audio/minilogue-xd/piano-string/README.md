@@ -2,9 +2,11 @@ Minilogue XD piano string oscillator
 ====================================
 
 PianoString currently adds up eight harmonic partials (sine waves at 1, 2, ...,
-8 times the pitch sent by the Minilogue XD), with fixed levels that follow a
-1/n sawtooth-like spectrum. Partials above the Nyquist frequency are silenced
-to avoid aliasing, and the sum is normalized so it never clips.
+8 times the pitch sent by the Minilogue XD). The SHAPE knob controls the
+brightness: fully counter-clockwise only the fundamental sounds, and fully
+clockwise the partials follow a 1/n sawtooth-like spectrum. Partials above the
+Nyquist frequency are silenced to avoid aliasing, and the sum is normalized so
+it never clips.
 
 It uses the SDK's pitch conversion and sine lookup functions, and each partial
 carries its own phase across audio blocks so the waveform stays continuous. The
