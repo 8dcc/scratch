@@ -4,7 +4,9 @@ Minilogue XD piano string oscillator
 PianoString currently adds up eight partials: sine waves at roughly 1, 2, ...,
 8 times the pitch sent by the Minilogue XD. Like on a real, slightly stiff
 piano string, each partial is a bit sharper than an exact multiple, more so the
-higher it is (inharmonicity, with a fixed coefficient for now).
+higher it is. The amount of this inharmonicity is set by the "Inharm"
+parameter: at 0% the partials are exact multiples, and at 100% the sound is
+close to a bell.
 
 The SHAPE knob, plus the synth's shape LFO, controls the brightness: fully
 counter-clockwise only the fundamental sounds, and fully clockwise the partials

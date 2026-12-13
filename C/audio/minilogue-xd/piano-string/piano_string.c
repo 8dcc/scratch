@@ -14,13 +14,11 @@
 #define NUM_PARTIALS 8
 
 /*
- * Inharmonicity coefficient 'B' of the string. With 0, partials are exact
- * multiples of the fundamental; the higher it is, the sharper the upper
- * partials become. Real piano strings range from about 0.0001 (bass and middle
- * register) to about 0.01 (highest notes). This value exaggerates the middle
- * register a bit, so the effect is easy to hear with only eight partials.
+ * Inharmonicity coefficient 'B' with the "Inharm" parameter at 100%. Real piano
+ * strings range from about 0.0001 (bass and middle register) to about 0.01
+ * (highest notes).
  */
-#define INHARMONICITY 0.001f
+#define MAX_INHARMONICITY 0.01f
 
 /*
  * Phase increments at or above this value are above the Nyquist frequency
@@ -88,6 +86,13 @@ static Partial g_partials[NUM_PARTIALS];
 static float g_shape;
 
 /*
+ * Inharmonicity coefficient 'B' of the string, set by the "Inharm" parameter.
+ * With 0, partials are exact multiples of the fundamental; the higher it is,
+ * the sharper the upper partials become.
+ */
+static float g_inharmonicity;
+
+/*
  * Frequency of partial 'n' (counting from 1) relative to the fundamental, for
  * the inharmonicity coefficient 'b'. A real string is slightly stiff, which
  * makes its partials sharper than exact multiples, more so the higher 'n' is:
@@ -133,8 +138,9 @@ void OSC_INIT(uint32_t platform, uint32_t api) {
         g_partials[i].gain  = 0.f;
     }
 
-    /* Until the synth sends the SHAPE value, use the middle position */
-    g_shape = 0.5f;
+    /* Until the synth sends the parameter values, use these defaults */
+    g_shape         = 0.5f;
+    g_inharmonicity = 0.f;
 }
 
 void OSC_CYCLE(const user_osc_param_t* const params,
@@ -168,10 +174,13 @@ void OSC_CYCLE(const user_osc_param_t* const params,
      */
     const float frames_recip = 1.f / frames;
 
+    /* Read once, so all partials use the same value during the block */
+    const float inharmonicity = g_inharmonicity;
+
     PartialStep steps[NUM_PARTIALS];
     for (int i = 0; i < NUM_PARTIALS; i++) {
         steps[i].increment =
-          phase_increment * partial_ratio(i + 1, INHARMONICITY);
+          phase_increment * partial_ratio(i + 1, inharmonicity);
 
         /* Ensure the frequency is not past half of the sample-rate (24 kHz) */
         steps[i].gain_target =
@@ -224,6 +233,17 @@ void OSC_PARAM(uint16_t index, uint16_t value) {
             /* 10-bit value, converted to [0, 1] */
             g_shape = param_val_to_f32(value);
             break;
+
+        case k_user_osc_param_id1: {
+            /*
+             * Percentage in the [0, 100] range. It is cubed, because the
+             * useful values of 'B' span several orders of magnitude: a linear
+             * mapping would squeeze the realistic, subtle values into the
+             * first few percent of the knob.
+             */
+            const float amount = value * 0.01f;
+            g_inharmonicity    = MAX_INHARMONICITY * amount * amount * amount;
+        } break;
 
         default:
             /* The other parameters are not used in this version */
