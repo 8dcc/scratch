@@ -19,6 +19,44 @@
 #define NYQUIST_INCREMENT 0.5f
 
 /*
+ * State of a partial that is carried across audio blocks.
+ */
+typedef struct {
+    /*
+     * Phase in the [0, 1) range. Each partial keeps its own phase so that,
+     * once the partials stop being exact multiples of the fundamental, they
+     * can still advance independently.
+     */
+    float phase;
+
+    /*
+     * Current gain. Each block ramps it from its value at the end of the
+     * previous block to the new one, so changes in brightness are spread over
+     * the block instead of happening as a jump.
+     */
+    float gain;
+} Partial;
+
+/*
+ * How a partial advances during the current audio block. These are
+ * recalculated at the start of every block.
+ */
+typedef struct {
+    /* Added to the phase on every sample */
+    float increment;
+
+    /* Added to the gain on every sample */
+    float gain_step;
+
+    /*
+     * Gain at the end of the block. Rounding errors when adding 'gain_step'
+     * can leave the gain slightly above it, so it is set to this exact value
+     * after the block.
+     */
+    float gain_target;
+} PartialStep;
+
+/*
  * Relative level of each partial with the SHAPE knob fully clockwise. These
  * follow 1/n, the spectrum of a sawtooth wave, so the brightest setting sounds
  * like a band-limited sawtooth.
@@ -29,24 +67,15 @@ static const float PARTIAL_LEVELS[NUM_PARTIALS] = {
 };
 
 /*
- * Phase of each partial in the [0, 1) range, carried across audio blocks.
- * Each partial keeps its own phase so that, once the partials stop being exact
- * multiples of the fundamental, they can still advance independently.
+ * State of each partial, carried across audio blocks.
  */
-static float g_phases[NUM_PARTIALS];
+static Partial g_partials[NUM_PARTIALS];
 
 /*
  * Position of the SHAPE knob, in the [0, 1] range. The LFO is added to it on
  * every audio block.
  */
 static float g_shape;
-
-/*
- * Gain of each partial at the end of the last audio block. Each block ramps
- * from these values to the new ones, so changes in brightness are spread over
- * the block instead of happening as a jump.
- */
-static float g_gains[NUM_PARTIALS];
 
 /*
  * Fill 'amplitudes' with the level of each partial for the specified
@@ -77,8 +106,8 @@ void OSC_INIT(uint32_t platform, uint32_t api) {
     (void)api;
 
     for (int i = 0; i < NUM_PARTIALS; i++) {
-        g_phases[i] = 0.f;
-        g_gains[i]  = 0.f;
+        g_partials[i].phase = 0.f;
+        g_partials[i].gain  = 0.f;
     }
 
     /* Until the synth sends the SHAPE value, use the middle position */
@@ -106,46 +135,45 @@ void OSC_CYCLE(const user_osc_param_t* const params,
 
     /*
      * The pitch and the brightness can change between blocks (pitch bend,
-     * portamento, LFO), so the increments and gains are recalculated once per
-     * block, not once per sample. Partials above Nyquist are silenced, but
-     * their phase keeps advancing so they come back without a jump if the
-     * pitch drops.
+     * portamento, LFO), so the steps are recalculated once per block, not once
+     * per sample. Partials above Nyquist are silenced, but their phase keeps
+     * advancing so they come back without a jump if the pitch drops.
      *
-     * Each gain moves from its previous value to the new one in equal steps
+     * Each gain moves from its current value to the new one in equal steps
      * over the block. A jump in gain once per block would be heard as a buzz
      * at the block rate ("zipper noise").
      */
     const float frames_recip = 1.f / frames;
 
-    float increments[NUM_PARTIALS];
-    float gains[NUM_PARTIALS];
-    float gain_steps[NUM_PARTIALS];
+    PartialStep steps[NUM_PARTIALS];
     for (int i = 0; i < NUM_PARTIALS; i++) {
-        increments[i] = phase_increment * (i + 1);
+        steps[i].increment = phase_increment * (i + 1);
 
         /* Ensure the frequency is not past half of the sample-rate (24 kHz) */
-        const float target =
-          (increments[i] < NYQUIST_INCREMENT) ? amplitudes[i] : 0.f;
+        steps[i].gain_target =
+          (steps[i].increment < NYQUIST_INCREMENT) ? amplitudes[i] : 0.f;
 
-        gains[i]      = g_gains[i];
-        gain_steps[i] = (target - gains[i]) * frames_recip;
-        g_gains[i]    = target;
+        steps[i].gain_step =
+          (steps[i].gain_target - g_partials[i].gain) * frames_recip;
     }
 
     for (uint32_t i = 0; i < frames; i++) {
         float sample = 0.f;
 
         for (int j = 0; j < NUM_PARTIALS; j++) {
-            sample += gains[j] * osc_sinf(g_phases[j]);
-            gains[j] += gain_steps[j];
-            g_phases[j] += increments[j];
+            sample += g_partials[j].gain * osc_sinf(g_partials[j].phase);
+            g_partials[j].gain += steps[j].gain_step;
+            g_partials[j].phase += steps[j].increment;
 
             /* Wrap to [0, 1) so the float does not grow and lose precision */
-            g_phases[j] -= (uint32_t)g_phases[j];
+            g_partials[j].phase -= (uint32_t)g_partials[j].phase;
         }
 
         yn[i] = f32_to_q31(sample);
     }
+
+    for (int i = 0; i < NUM_PARTIALS; i++)
+        g_partials[i].gain = steps[i].gain_target;
 }
 
 void OSC_NOTEON(const user_osc_param_t* const params) {
@@ -158,7 +186,7 @@ void OSC_NOTEON(const user_osc_param_t* const params) {
      * cut abruptly, which can be heard as a click.
      */
     for (int i = 0; i < NUM_PARTIALS; i++)
-        g_phases[i] = 0.f;
+        g_partials[i].phase = 0.f;
 }
 
 void OSC_NOTEOFF(const user_osc_param_t* const params) {
