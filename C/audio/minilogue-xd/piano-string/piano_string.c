@@ -36,9 +36,17 @@ static const float PARTIAL_LEVELS[NUM_PARTIALS] = {
 static float g_phases[NUM_PARTIALS];
 
 /*
- * Amplitude of each partial, already normalized so their sum is 1.
+ * Position of the SHAPE knob, in the [0, 1] range. The LFO is added to it on
+ * every audio block.
  */
-static float g_amplitudes[NUM_PARTIALS];
+static float g_shape;
+
+/*
+ * Gain of each partial at the end of the last audio block. Each block ramps
+ * from these values to the new ones, so changes in brightness are spread over
+ * the block instead of happening as a jump.
+ */
+static float g_gains[NUM_PARTIALS];
 
 /*
  * Fill 'amplitudes' with the level of each partial for the specified
@@ -68,11 +76,13 @@ void OSC_INIT(uint32_t platform, uint32_t api) {
     (void)platform;
     (void)api;
 
-    for (int i = 0; i < NUM_PARTIALS; i++)
+    for (int i = 0; i < NUM_PARTIALS; i++) {
         g_phases[i] = 0.f;
+        g_gains[i]  = 0.f;
+    }
 
     /* Until the synth sends the SHAPE value, use the middle position */
-    compute_amplitudes(0.5f, g_amplitudes);
+    g_shape = 0.5f;
 }
 
 void OSC_CYCLE(const user_osc_param_t* const params,
@@ -84,16 +94,42 @@ void OSC_CYCLE(const user_osc_param_t* const params,
     const float phase_increment = osc_w0f_for_note(note, fine);
 
     /*
-     * The pitch can change between blocks (pitch bend, portamento), so the
-     * increments and the Nyquist check are recalculated once per block, not
-     * once per sample. Partials above Nyquist are silenced, but their phase
-     * keeps advancing so they come back without a jump if the pitch drops.
+     * The LFO arrives in Q31 format, in the [-1, 1) range, and is added to the
+     * knob position. The result is clipped, since the knob and the LFO
+     * together can go past either end.
      */
+    const float lfo        = q31_to_f32(params->shape_lfo);
+    const float brightness = clip01f(g_shape + lfo);
+
+    float amplitudes[NUM_PARTIALS];
+    compute_amplitudes(brightness, amplitudes);
+
+    /*
+     * The pitch and the brightness can change between blocks (pitch bend,
+     * portamento, LFO), so the increments and gains are recalculated once per
+     * block, not once per sample. Partials above Nyquist are silenced, but
+     * their phase keeps advancing so they come back without a jump if the
+     * pitch drops.
+     *
+     * Each gain moves from its previous value to the new one in equal steps
+     * over the block. A jump in gain once per block would be heard as a buzz
+     * at the block rate ("zipper noise").
+     */
+    const float frames_recip = 1.f / frames;
+
     float increments[NUM_PARTIALS];
     float gains[NUM_PARTIALS];
+    float gain_steps[NUM_PARTIALS];
     for (int i = 0; i < NUM_PARTIALS; i++) {
         increments[i] = phase_increment * (i + 1);
-        gains[i] = (increments[i] < NYQUIST_INCREMENT) ? g_amplitudes[i] : 0.f;
+
+        /* Ensure the frequency is not past half of the sample-rate (24 kHz) */
+        const float target =
+          (increments[i] < NYQUIST_INCREMENT) ? amplitudes[i] : 0.f;
+
+        gains[i]      = g_gains[i];
+        gain_steps[i] = (target - gains[i]) * frames_recip;
+        g_gains[i]    = target;
     }
 
     for (uint32_t i = 0; i < frames; i++) {
@@ -101,6 +137,7 @@ void OSC_CYCLE(const user_osc_param_t* const params,
 
         for (int j = 0; j < NUM_PARTIALS; j++) {
             sample += gains[j] * osc_sinf(g_phases[j]);
+            gains[j] += gain_steps[j];
             g_phases[j] += increments[j];
 
             /* Wrap to [0, 1) so the float does not grow and lose precision */
@@ -131,18 +168,10 @@ void OSC_NOTEOFF(const user_osc_param_t* const params) {
 
 void OSC_PARAM(uint16_t index, uint16_t value) {
     switch (index) {
-        case k_user_osc_param_shape: {
-            /*
-             * Compute into a local array first, so the global one never holds
-             * the intermediate, not yet normalized values. The value is 10-bit,
-             * converted to [0, 1].
-             */
-            float amplitudes[NUM_PARTIALS];
-            compute_amplitudes(param_val_to_f32(value), amplitudes);
-
-            for (int i = 0; i < NUM_PARTIALS; i++)
-                g_amplitudes[i] = amplitudes[i];
-        } break;
+        case k_user_osc_param_shape:
+            /* 10-bit value, converted to [0, 1] */
+            g_shape = param_val_to_f32(value);
+            break;
 
         default:
             /* The other parameters are not used in this version */
