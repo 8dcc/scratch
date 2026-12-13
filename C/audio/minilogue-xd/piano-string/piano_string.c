@@ -3,14 +3,24 @@
  */
 
 #include <stdint.h>
+#include <math.h>
 
 #include "userosc.h"
 
 /*
  * Number of partials summed by the oscillator. Partial 'n' (counting from 1)
- * has 'n' times the frequency of the fundamental.
+ * has roughly 'n' times the frequency of the fundamental; see 'partial_ratio'.
  */
 #define NUM_PARTIALS 8
+
+/*
+ * Inharmonicity coefficient 'B' of the string. With 0, partials are exact
+ * multiples of the fundamental; the higher it is, the sharper the upper
+ * partials become. Real piano strings range from about 0.0001 (bass and middle
+ * register) to about 0.01 (highest notes). This value exaggerates the middle
+ * register a bit, so the effect is easy to hear with only eight partials.
+ */
+#define INHARMONICITY 0.001f
 
 /*
  * Phase increments at or above this value are above the Nyquist frequency
@@ -23,9 +33,9 @@
  */
 typedef struct {
     /*
-     * Phase in the [0, 1) range. Each partial keeps its own phase so that,
-     * once the partials stop being exact multiples of the fundamental, they
-     * can still advance independently.
+     * Phase in the [0, 1) range. Each partial keeps its own phase because the
+     * partials are not exact multiples of the fundamental, so they must
+     * advance independently.
      */
     float phase;
 
@@ -58,8 +68,8 @@ typedef struct {
 
 /*
  * Relative level of each partial with the SHAPE knob fully clockwise. These
- * follow 1/n, the spectrum of a sawtooth wave, so the brightest setting sounds
- * like a band-limited sawtooth.
+ * follow 1/n, the spectrum of a sawtooth wave, so without inharmonicity the
+ * brightest setting would sound like a band-limited sawtooth.
  */
 static const float PARTIAL_LEVELS[NUM_PARTIALS] = {
     (1.f / 1.f), (1.f / 2.f), (1.f / 3.f), (1.f / 4.f),
@@ -76,6 +86,19 @@ static Partial g_partials[NUM_PARTIALS];
  * every audio block.
  */
 static float g_shape;
+
+/*
+ * Frequency of partial 'n' (counting from 1) relative to the fundamental, for
+ * the inharmonicity coefficient 'b'. A real string is slightly stiff, which
+ * makes its partials sharper than exact multiples, more so the higher 'n' is:
+ *
+ *   n * sqrt(1 + b * n^2)
+ *
+ * With 'b' set to 0, this is exactly 'n'.
+ */
+static float partial_ratio(int n, float b) {
+    return n * sqrtf(1.f + b * n * n);
+}
 
 /*
  * Fill 'amplitudes' with the level of each partial for the specified
@@ -147,7 +170,8 @@ void OSC_CYCLE(const user_osc_param_t* const params,
 
     PartialStep steps[NUM_PARTIALS];
     for (int i = 0; i < NUM_PARTIALS; i++) {
-        steps[i].increment = phase_increment * (i + 1);
+        steps[i].increment =
+          phase_increment * partial_ratio(i + 1, INHARMONICITY);
 
         /* Ensure the frequency is not past half of the sample-rate (24 kHz) */
         steps[i].gain_target =
