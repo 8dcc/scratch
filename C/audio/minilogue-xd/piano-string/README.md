@@ -15,8 +15,9 @@ silenced to avoid aliasing, and the sum is normalized so it never clips.
 
 It uses the SDK's pitch conversion and sine lookup functions, and each partial
 carries its own phase across audio blocks so the waveform stays continuous. The
-phases are reset when a note starts. On note-off, the oscillator keeps running
-while the synth's amplifier envelope provides the release.
+phases are not reset when a note starts, so a new note never makes the wave
+jump, even if the previous one is still sounding. On note-off, the oscillator
+keeps running while the synth's amplifier envelope provides the release.
 
 Building
 --------

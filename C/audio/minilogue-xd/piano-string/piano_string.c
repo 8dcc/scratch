@@ -210,16 +210,12 @@ void OSC_CYCLE(const user_osc_param_t* const params,
 }
 
 void OSC_NOTEON(const user_osc_param_t* const params) {
-    (void)params;
-
     /*
-     * Start every partial at phase 0, where its sine is 0, so the wave begins
-     * without a jump and every note has the same attack, like a string at rest
-     * struck by a hammer. If the previous note is still releasing, its wave is
-     * cut abruptly, which can be heard as a click.
+     * The phases are not reset: if the previous note is still sounding, moving
+     * them to 0 would make the wave jump, which is heard as a click. The
+     * partials just continue from where they are at the new pitch.
      */
-    for (int i = 0; i < NUM_PARTIALS; i++)
-        g_partials[i].phase = 0.f;
+    (void)params;
 }
 
 void OSC_NOTEOFF(const user_osc_param_t* const params) {
