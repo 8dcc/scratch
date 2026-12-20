@@ -14,11 +14,50 @@
 #define NUM_PARTIALS 8
 
 /*
- * Inharmonicity coefficient 'B' with the "Inharm" parameter at 100%. Real piano
- * strings range from about 0.0001 (bass and middle register) to about 0.01
- * (highest notes).
+ * Model of the inharmonicity coefficient 'B' of a real piano along its
+ * keyboard.
+ *
+ *
+ *     B (log scale)
+ *           |                                           *
+ *           |                                        ***
+ *      0.01 |                                     ***
+ *           |                                  ***
+ *           |                               ***
+ *           |                            ***                  A0=0.00015
+ *     0.001 |                         ***                     C2=0.00007 (min.)
+ *           |                      ***                        C4=0.0003
+ *           |                  ****                           C8=0.026
+ *           |*              ***
+ *    0.0001 | *****    *****
+ *           |      ****
+ *           |
+ *           +--------------------------------------------
+ *            A0      C2    C3    C4    C5    C6    C7  C8
+ *
+ * In logarithmic scale, 'B' follows two straight lines, one for the strings on
+ * the bass bridge and one for the strings on the treble bridge, and the model
+ * adds both:
+ *
+ *     B(m) = exp(BASS_SLOPE * m + BASS_INTERCEPT)
+ *          + exp(TREBLE_SLOPE * m + TREBLE_INTERCEPT)
+ *
+ * Where 'm' is the MIDI note number.
+ *
+ * See Rigaud, David and Daudet (2013), "A parametric model and estimation
+ * techniques for the inharmonicity and tuning of the piano", equations 7 and 8.
  */
-#define MAX_INHARMONICITY 0.01f
+#define BASS_SLOPE       (-0.089f)
+#define BASS_INTERCEPT   (-7.f)
+#define TREBLE_SLOPE     0.0926f
+#define TREBLE_INTERCEPT (-13.64f)
+
+/*
+ * MIDI notes of the lowest (A0) and highest (C8) keys of a piano. The model is
+ * only valid between them, so notes outside use the value of the closest key.
+ */
+#define LOWEST_KEY  21.f
+#define HIGHEST_KEY 108.f
 
 /*
  * Phase increments at or above this value are above the Nyquist frequency
@@ -86,11 +125,11 @@ static Partial g_partials[NUM_PARTIALS];
 static float g_shape;
 
 /*
- * Inharmonicity coefficient 'B' of the string, set by the "Inharm" parameter.
- * With 0, partials are exact multiples of the fundamental; the higher it is,
- * the sharper the upper partials become.
+ * Amount of inharmonicity, set by the "Inharm" parameter, in the [0, 1] range.
+ * With 0, partials are exact multiples of the fundamental; with 1, they follow
+ * the inharmonicity of a real piano at each note; see 'piano_inharmonicity'.
  */
-static float g_inharmonicity;
+static float g_inharmonicity_amount;
 
 /*
  * Frequency of partial 'n' (counting from 1) relative to the fundamental, for
@@ -103,6 +142,16 @@ static float g_inharmonicity;
  */
 static float partial_ratio(int n, float b) {
     return n * sqrtf(1.f + b * n * n);
+}
+
+/*
+ * Inharmonicity coefficient 'B' of a real piano string for the specified MIDI
+ * 'note', which can have a fractional part. See 'BASS_SLOPE' for the model.
+ */
+static float piano_inharmonicity(float note) {
+    const float m = clipminmaxf(LOWEST_KEY, note, HIGHEST_KEY);
+    return fastexpf(BASS_SLOPE * m + BASS_INTERCEPT) +
+           fastexpf(TREBLE_SLOPE * m + TREBLE_INTERCEPT);
 }
 
 /*
@@ -139,8 +188,8 @@ void OSC_INIT(uint32_t platform, uint32_t api) {
     }
 
     /* Until the synth sends the parameter values, use these defaults */
-    g_shape         = 0.5f;
-    g_inharmonicity = 0.f;
+    g_shape                = 0.5f;
+    g_inharmonicity_amount = 0.f;
 }
 
 void OSC_CYCLE(const user_osc_param_t* const params,
@@ -174,8 +223,13 @@ void OSC_CYCLE(const user_osc_param_t* const params,
      */
     const float frames_recip = 1.f / frames;
 
-    /* Read once, so all partials use the same value during the block */
-    const float inharmonicity = g_inharmonicity;
+    /*
+     * Read once, so all partials use the same value during the block. The
+     * fraction of the note is included so the value changes smoothly with
+     * pitch bend and portamento, instead of jumping at each note.
+     */
+    const float inharmonicity =
+      g_inharmonicity_amount * piano_inharmonicity(note + fine * (1.f / 256.f));
 
     PartialStep steps[NUM_PARTIALS];
     for (int i = 0; i < NUM_PARTIALS; i++) {
@@ -230,16 +284,10 @@ void OSC_PARAM(uint16_t index, uint16_t value) {
             g_shape = param_val_to_f32(value);
             break;
 
-        case k_user_osc_param_id1: {
-            /*
-             * Percentage in the [0, 100] range. It is cubed, because the
-             * useful values of 'B' span several orders of magnitude: a linear
-             * mapping would squeeze the realistic, subtle values into the
-             * first few percent of the knob.
-             */
-            const float amount = value * 0.01f;
-            g_inharmonicity    = MAX_INHARMONICITY * amount * amount * amount;
-        } break;
+        case k_user_osc_param_id1:
+            /* Percentage in the [0, 100] range, converted to [0, 1] */
+            g_inharmonicity_amount = value * 0.01f;
+            break;
 
         default:
             /* The other parameters are not used in this version */
